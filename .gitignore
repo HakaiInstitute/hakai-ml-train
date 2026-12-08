@@ -168,3 +168,9 @@ train/wandb/
 lightning_logs/
 config.yaml
 wandb/
+
+# Datasets live (or are symlinked) under data/; only DVC pointers are tracked.
+/data/**
+!/data/**/
+!/data/**/*.dvc
+!/data/**/.gitignore
