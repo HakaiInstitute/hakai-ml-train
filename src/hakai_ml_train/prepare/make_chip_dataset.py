@@ -1,11 +1,8 @@
-r"""
-We will create chips of size `224 x 224` to feed them to the model, feel
-free to experiment with other chip sizes as well.
-   Run the script as follows:
-   python preprocess_data.py <data_dir> <output_dir>
+"""Tile GeoTIFF mosaics into fixed-size NPZ chips for training.
 
-   Example:
-   python preprocess_data.py data/ps_8b/ data/ps_8b_tiled_224_full
+Usage:
+    python -m hakai_ml_train.prepare.make_chip_dataset <data_dir> <output_dir> \
+        --size 224 --stride 224 --num_bands 3 --remap 0 -100 1 2
 """
 
 import argparse

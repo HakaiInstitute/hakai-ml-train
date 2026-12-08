@@ -1,0 +1,56 @@
+seed_everything: 42
+
+# Scores the deployed habitat-mapper kelp-rgbi model on this dataset.
+# Run with `trainer.py validate` or `trainer.py test`; the model is not trainable.
+model:
+  class_path: "hakai_ml_train.models.hab_baseline.HabitatMapperLegacyKelpModel"
+  init_args:
+    model: "kelp-rgbi"
+    revision: "20231214"
+    num_classes: 3
+    ignore_index: &ignore_index -100
+    loss: "LovaszLoss"
+    loss_opts:
+      mode: "multiclass"
+      ignore_index: *ignore_index
+      from_logits: false
+
+data:
+  class_path: "hakai_ml_train.data.DataModule"
+  init_args:
+    train_chip_dir: "/home/taylor/data/KS-RGBI-Jul2025-1024-1024/train"
+    val_chip_dir: "/home/taylor/data/KS-RGBI-Jul2025-1024-1024-full/val"
+    test_chip_dir: "/home/taylor/data/KS-RGBI-Jul2025-1024-1024-full/test"
+    batch_size: 3
+    num_workers: 8
+    pin_memory: true
+    persistent_workers: true
+    # habitat-mapper normalizes kelp-rgbi with per-image min-max over all bands.
+    # HabitatMapperLegacyKelpModel switches that off, so it is reproduced here.
+    test_transforms:
+      __version__: 2.0.8
+      transform:
+        __class_fullname__: Compose
+        p: 1
+        transforms:
+          - __class_fullname__: Normalize
+            normalization: min_max
+            p: 1.0
+          - __class_fullname__: ToTensorV2
+            p: 1.0
+
+trainer:
+  accelerator: auto
+  devices: auto
+  precision: bf16-mixed
+  default_root_dir: checkpoints
+  logger:
+    - class_path: lightning.pytorch.loggers.WandbLogger
+      init_args:
+        entity: hakai
+        project: kom-kelp-rgbi
+        name: hab-baseline-20231214
+        group: Jul2025
+        tags:
+          - kelp
+          - Jul2025
