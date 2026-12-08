@@ -1,7 +1,7 @@
 seed_everything: 42
 
 model:
-  class_path: "hakai_ml_train.models.smp.SMPMulticlassSegmentationModel"
+  class_path: "hakai_ml_train.models.smp.SMPSegmentationModel"
   init_args:
     architecture: "UPerNet"
     encoder_name: "tu-convnext_large.dinov3_lvd1689m"

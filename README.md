@@ -25,7 +25,8 @@ pre-commit install       # optional: run ruff on commit
 trainer.py                       Lightning CLI entry point
 configs/<dataset>/<model>.yaml   One file per experiment
 src/hakai_ml_train/
-  models/                        LightningModules, one file per model family
+  models/                        LightningModules
+    base.py                        Shared training loop, loss, metrics
     smp.py                         segmentation-models-pytorch (most configs)
     tv.py                          torchvision segmentation models
     terratorch.py                  TerraTorch / DOFA (multispectral)
@@ -104,7 +105,7 @@ config.
 seed_everything: 42
 
 model:
-  class_path: hakai_ml_train.models.smp.SMPMulticlassSegmentationModel
+  class_path: hakai_ml_train.models.smp.SMPSegmentationModel
   init_args:
     architecture: Segformer            # any smp architecture
     encoder_name: mit_b3               # any smp encoder, or tu-<timm name>
@@ -150,23 +151,34 @@ you can serialize into a new config.
 
 ### Model classes
 
-| Class | Use for |
+Every model class shares one training loop (`models/base.py`: loss, metrics,
+checkpoint loading, backbone freezing, optimizers); a model family only decides
+how its network is built. `num_classes: 1` gives a binary model, anything larger
+a multiclass one.
+
+| Class | Network |
 |---|---|
-| `models.smp.SMPBinarySegmentationModel` | Binary (`num_classes: 1`) smp model |
-| `models.smp.SMPMulticlassSegmentationModel` | Multiclass smp model, per-class metrics |
-| `models.smp.SMPKelpSpeciesSegmentationModel` | Kelp species with an extra "kelp of unknown species" label (`unknown_index`) |
-| `models.tv.Torchvision*SegmentationModel` | Same three, built from torchvision's model zoo (e.g. `lraspp_mobilenet_v3_large`) |
-| `models.terratorch.TerraTorchSegmentationModel` | TerraTorch encoder/decoder models, e.g. DOFA for 8-band PlanetScope |
-| `models.eomt_dino.EomtDino*SegmentationModel` | EoMT with a DINOv3 backbone |
+| `models.smp.SMPSegmentationModel` | segmentation-models-pytorch (`architecture` + `encoder_name`) |
+| `models.tv.TorchvisionSegmentationModel` | torchvision's model zoo, e.g. `lraspp` + `mobilenet_v3_large` |
+| `models.terratorch.TerraTorchSegmentationModel` | TerraTorch encoder/decoder, e.g. DOFA for 8-band PlanetScope |
+| `models.eomt_dino.EomtDinoSegmentationModel` | EoMT on a DINOv3 backbone (uses its own mask loss) |
+| `models.smp.SMPKelpSpeciesSegmentationModel`, `models.tv.TorchvisionKelpSpeciesSegmentationModel` | Kelp species with an extra "kelp of unknown species" label (`unknown_index`) |
 | `models.hab_baseline.HabitatMapper*Model` | Score a deployed Habitat-Mapper model on a dataset (`trainer.py validate` / `test`); see `configs/*/hab_baseline.yaml` |
+
+The older `*BinarySegmentationModel` / `*MulticlassSegmentationModel` names
+still resolve, so older configs and checkpoints load.
 
 ### Metrics
 
-Metrics are logged as `<phase>/<metric>` per step and `<phase>/<metric>_epoch`
-accumulated over the epoch, where phase is `train`, `val` or `test`. Multiclass
-models also log per-class values (`val/iou_epoch/<class_name>`), and
-`val/iou_epoch` is the mean IoU **excluding background**. Checkpointing and
-early stopping monitor `val/iou_epoch`.
+Every model logs `<phase>/loss` per step, and for `phase` in train, val and test:
+
+- Binary: `<phase>/<metric>` per step and `<phase>/<metric>_epoch` over the
+  epoch, for accuracy, iou, recall, precision and f1.
+- Multiclass: per class, `<phase>/<metric>_<class>` per step and
+  `<phase>/<metric>_epoch/<class>` over the epoch; plus `<phase>/accuracy(_epoch)`
+  and `<phase>/<metric>_epoch`, the mean over classes **excluding background**.
+
+Checkpointing and early stopping monitor `val/iou_epoch`.
 
 ### Optimizers and layer-wise LR decay
 

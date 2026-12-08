@@ -10,6 +10,7 @@ model:
     # The deployed ONNX model ends in a softmax over (bg, mussel).
     outputs_probabilities: true
     num_classes: 2
+    class_names: [ "bg", "mussel" ]
     ignore_index: &ignore_index -100
     loss: "LovaszLoss"
     loss_opts:

@@ -38,32 +38,26 @@ def labels(num_values: int) -> torch.Tensor:
 
 def binary_keys() -> set[str]:
     step = {f"{p}/{m}" for p in PHASES for m in ("accuracy", *METRICS, "loss")}
-    epoch = {f"{p}/{m}_epoch" for p in ("train", "val") for m in ("accuracy", *METRICS)}
+    epoch = {f"{p}/{m}_epoch" for p in PHASES for m in ("accuracy", *METRICS)}
     return step | epoch
 
 
 def multiclass_keys() -> set[str]:
     step = {f"{p}/{m}" for p in PHASES for m in ("accuracy", "iou", "loss")}
     step |= {f"{p}/{m}_{c}" for p in PHASES for m in METRICS for c in CLASSES}
-    epoch = {f"{p}/{m}_epoch" for p in ("train", "val") for m in ("accuracy", "iou")}
-    epoch |= {
-        f"{p}/{m}_epoch/{c}" for p in ("train", "val") for m in METRICS for c in CLASSES
-    }
+    epoch = {f"{p}/{m}_epoch" for p in PHASES for m in ("accuracy", *METRICS)}
+    epoch |= {f"{p}/{m}_epoch/{c}" for p in PHASES for m in METRICS for c in CLASSES}
     return step | epoch
 
 
 def kelp_species_keys() -> set[str]:
-    losses = {
-        f"{p}/{m}" for p in PHASES for m in ("loss", "loss_species", "loss_presence")
-    }
-    epoch = {f"{p}/{m}_epoch" for p in PHASES for m in ("accuracy", *METRICS)}
-    epoch |= {f"{p}/{m}_epoch/{c}" for p in PHASES for m in METRICS for c in CLASSES}
-    epoch |= {f"{p}/presence_{m}_epoch" for p in PHASES for m in ("iou", "f1")}
-    return losses | epoch
+    extra = {f"{p}/{m}" for p in PHASES for m in ("loss_species", "loss_presence")}
+    extra |= {f"{p}/presence_{m}_epoch" for p in PHASES for m in ("iou", "f1")}
+    return multiclass_keys() | extra
 
 
 def test_binary_metric_names(run_all_phases):
-    model = smp.SMPBinarySegmentationModel(
+    model = smp.SMPSegmentationModel(
         **COMMON, num_classes=1, loss="DiceLoss", loss_opts={"mode": "binary"}
     )
     logged = run_all_phases(model, labels(2))
@@ -72,11 +66,11 @@ def test_binary_metric_names(run_all_phases):
 
 @pytest.mark.parametrize(
     "model_cls",
-    [smp.SMPMulticlassSegmentationModel, tv.TorchvisionMulticlassSegmentationModel],
+    [smp.SMPSegmentationModel, tv.TorchvisionSegmentationModel],
 )
 def test_multiclass_metric_names(run_all_phases, model_cls):
     kwargs = dict(MULTICLASS)
-    if model_cls is tv.TorchvisionMulticlassSegmentationModel:
+    if model_cls is tv.TorchvisionSegmentationModel:
         kwargs.update(
             architecture="lraspp",
             encoder_name="mobilenet_v3_large",
@@ -87,7 +81,7 @@ def test_multiclass_metric_names(run_all_phases, model_cls):
 
 
 def test_multiclass_summary_iou_excludes_background(run_all_phases):
-    model = smp.SMPMulticlassSegmentationModel(**MULTICLASS)
+    model = smp.SMPSegmentationModel(**MULTICLASS)
     logged = run_all_phases(model, labels(3))
     fg_mean = (logged["val/iou_epoch/macro"] + logged["val/iou_epoch/nereo"]) / 2
     assert logged["val/iou_epoch"] == pytest.approx(fg_mean)
@@ -109,9 +103,21 @@ def test_kelp_species_ignores_unknown_species_for_species_loss():
 
 def test_state_dict_keys_are_prefixed_with_model():
     """Released checkpoints store the network under `model.`."""
-    model = smp.SMPMulticlassSegmentationModel(**MULTICLASS)
+    model = smp.SMPSegmentationModel(**MULTICLASS)
     net_keys = {
         k for k in model.state_dict() if not k.startswith(("train_", "val_", "test_"))
     }
     assert net_keys
     assert all(k.startswith("model.") for k in net_keys)
+
+
+def test_class_names_must_match_num_classes():
+    with pytest.raises(ValueError, match="class_names"):
+        smp.SMPSegmentationModel(**MULTICLASS | {"class_names": ("bg", "kelp")})
+
+
+def test_legacy_class_names_still_resolve():
+    """Older configs and checkpoints name the binary/multiclass classes."""
+    assert smp.SMPBinarySegmentationModel is smp.SMPSegmentationModel
+    assert smp.SMPMulticlassSegmentationModel is smp.SMPSegmentationModel
+    assert tv.TorchvisionMulticlassSegmentationModel is tv.TorchvisionSegmentationModel

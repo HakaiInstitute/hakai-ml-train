@@ -1,7 +1,7 @@
 seed_everything: 42
 
 model:
-  class_path: "hakai_ml_train.models.smp.SMPBinarySegmentationModel"
+  class_path: "hakai_ml_train.models.smp.SMPSegmentationModel"
   init_args:
     architecture: "Unet"
     encoder_name: "se_resnet50"

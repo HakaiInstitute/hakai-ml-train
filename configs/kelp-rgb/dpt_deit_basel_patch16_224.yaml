@@ -1,7 +1,7 @@
 seed_everything: 42
 
 model:
-  class_path: "hakai_ml_train.models.smp.SMPMulticlassSegmentationModel"
+  class_path: "hakai_ml_train.models.smp.SMPSegmentationModel"
   init_args:
     architecture: "DPT"
     encoder_name: "tu-deit_base_patch16_224.fb_in1k"
