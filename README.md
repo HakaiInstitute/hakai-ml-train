@@ -1,9 +1,8 @@
 # Hakai ML Train
 
 Training code for the semantic segmentation models used by
-[Habitat-Mapper](https://github.com/HakaiInstitute/habitat-mapper) (formerly
-Kelp-o-Matic): kelp, mussels, gooseneck barnacles and eelgrass in drone and
-satellite imagery.
+[Habitat-Mapper](https://github.com/HakaiInstitute/habitat-mapper): kelp, mussels,
+gooseneck barnacles and eelgrass in drone and satellite imagery.
 
 Training is driven by the [PyTorch Lightning CLI](https://lightning.ai/docs/pytorch/stable/cli/lightning_cli.html).
 Every run is fully described by one YAML file in `configs/`, which names the
@@ -31,7 +30,7 @@ src/hakai_ml_train/
     tv.py                          torchvision segmentation models
     terratorch.py                  TerraTorch / DOFA (multispectral)
     eomt_dino.py                   EoMT on a DINOv3 backbone
-    hab_baseline.py                Evaluate published habitat-mapper models
+    hab_baseline.py                Score deployed Habitat-Mapper models (baselines)
   optim.py                       Optimizer + LR scheduler construction, layer-wise LR decay
   schedulers.py                  Custom LR schedulers
   losses.py                      Loss functions selectable by name in configs
@@ -159,7 +158,7 @@ you can serialize into a new config.
 | `models.tv.Torchvision*SegmentationModel` | Same three, built from torchvision's model zoo (e.g. `lraspp_mobilenet_v3_large`) |
 | `models.terratorch.TerraTorchSegmentationModel` | TerraTorch encoder/decoder models, e.g. DOFA for 8-band PlanetScope |
 | `models.eomt_dino.EomtDino*SegmentationModel` | EoMT with a DINOv3 backbone |
-| `models.hab_baseline.HabitatMapper*Model` | Score a published habitat-mapper model on a dataset (`trainer.py test`) |
+| `models.hab_baseline.HabitatMapper*Model` | Score a deployed Habitat-Mapper model on a dataset (`trainer.py validate` / `test`); see `configs/*/hab_baseline.yaml` |
 
 ### Metrics
 

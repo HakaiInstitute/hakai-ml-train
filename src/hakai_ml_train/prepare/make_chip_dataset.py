@@ -16,6 +16,22 @@ from torchgeo.datasets.utils import stack_samples
 from torchgeo.samplers import GridGeoSampler
 from tqdm.auto import tqdm
 
+# HAKAI_LABELS = {
+#     "bg": 0,
+#     "unknown_kelp_species": 1,
+#     "macro": 2,
+#     "nereo": 3,
+#     "noise": 4,
+# }
+
+# KATE_LABELS = {
+#     "water": 0,
+#     "kelp": 1,
+#     "land": 2,
+#     "nodata": 3,
+#     "noise": 4,
+# }
+
 
 def remap_label(labels, band_remapping, device=None):
     if device is None:

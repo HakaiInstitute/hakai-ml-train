@@ -15,12 +15,20 @@ _PER_CLASS_METRICS = ("iou", "recall", "precision", "f1")
 
 
 class HabitatMapperSegmentationModel(pl.LightningModule):
+    """Scores a deployed Habitat-Mapper model; run with `validate` or `test` only.
+
+    Set ``outputs_probabilities`` for models whose ONNX graph already ends in a
+    softmax/sigmoid (e.g. ``mussel-rgb@20250711``), and configure the loss with
+    ``from_logits: false``.
+    """
+
     def __init__(
         self,
         model: str,
         revision: str,
         loss: str,
         loss_opts: dict[str, Any],
+        outputs_probabilities: bool = False,
         num_classes: int = 2,
         ignore_index: int | None = None,
         optimizer_class: str = "torch.optim.AdamW",
@@ -38,7 +46,11 @@ class HabitatMapperSegmentationModel(pl.LightningModule):
 
         self.loss_fn = losses.__dict__[loss](**loss_opts)
 
-        if task == "binary":
+        if outputs_probabilities:
+            self.activation_fn = (
+                (lambda x: x.squeeze(1)) if task == "binary" else (lambda x: x)
+            )
+        elif task == "binary":
             self.activation_fn = lambda x: torch.sigmoid(x).squeeze(1)
         elif task == "multiclass":
             self.activation_fn = lambda x: torch.softmax(x, dim=1).squeeze(1)
@@ -85,7 +97,8 @@ class HabitatMapperSegmentationModel(pl.LightningModule):
         logits = self.forward(x)
 
         # Explicitly compute loss in f32 (not bf16, etc.)
-        loss = self.loss_fn(logits.float(), y.long().unsqueeze(1))
+        target = y.long().unsqueeze(1) if self.hparams.num_classes == 1 else y.long()
+        loss = self.loss_fn(logits.float(), target)
         self.log(f"{phase}/loss", loss, prog_bar=(phase == "train"), sync_dist=True)
 
         probs = self.activation_fn(logits)
