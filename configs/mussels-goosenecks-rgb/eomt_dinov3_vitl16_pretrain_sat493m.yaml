@@ -1,7 +1,7 @@
 seed_everything: 42
 
 model:
-  class_path: "hakai_ml_train.models.eomt_dino.EomtDinoMulticlassSegmentationModel"
+  class_path: "hakai_ml_train.models.eomt_dino.EomtDinoSegmentationModel"
   init_args:
     model_opts:
       pretrained_model_name_or_path: "facebook/dinov3-vitl16-pretrain-sat493m"

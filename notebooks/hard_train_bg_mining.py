@@ -9,7 +9,7 @@ with app.setup:
     from pathlib import Path
 
     import polars as pl
-    from hakai_ml_train.models.smp import SMPBinarySegmentationModel
+    from hakai_ml_train.models.smp import SMPSegmentationModel
     from hakai_ml_train.data import NpzSegmentationDataset
     import albumentations as A
     from torch.utils.data import DataLoader
@@ -29,7 +29,7 @@ def _():
 def _():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    model = SMPBinarySegmentationModel.load_from_checkpoint(
+    model = SMPSegmentationModel.load_from_checkpoint(
         "./kelp-ps8b/u6nrh89o/checkpoints/kelp_ps8b_segformer_b3_epoch-61_val-iou-0.7434.ckpt"
     ).to(device)
 

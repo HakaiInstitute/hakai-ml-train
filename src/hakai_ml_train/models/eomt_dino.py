@@ -1,10 +1,7 @@
-from typing import Any, Literal
+from typing import Any
 
-import lightning.pytorch as pl
 import torch
 import torch.nn.functional as F
-import torchmetrics as tm
-import torchmetrics.classification as fm
 from huggingface_hub import PyTorchModelHubMixin
 from transformers import (
     DINOv3ViTConfig,
@@ -13,7 +10,7 @@ from transformers import (
     EomtDinov3ForUniversalSegmentation,
 )
 
-from hakai_ml_train.optim import configure_optimizers as _configure_optimizers
+from hakai_ml_train.models.base import SegmentationModel
 
 
 def _load_dinov3_backbone_weights(
@@ -107,37 +104,39 @@ def _get_semantic_probs(
     return semantic
 
 
-class EomtDinoBinarySegmentationModel(
-    pl.LightningModule,
+class EomtDinoSegmentationModel(
+    SegmentationModel,
     PyTorchModelHubMixin,
     library_name="habitat-mapper",
     tags=["pytorch", "kelp", "segmentation", "drones", "remote-sensing"],
     repo_url="https://github.com/HakaiInstitute/habitat-mapper",
     docs_url="https://habitat-mapper.readthedocs.io/",
 ):
+    """EoMT (Encoder-only Mask Transformer) on a pretrained DINOv3 ViT.
+
+    The loss is EoMT's own mask-classification loss, so ``loss`` is not used.
+    `forward` returns per-class probabilities.
+
+    Args:
+        model_opts: Must contain ``pretrained_model_name_or_path``, a DINOv3 ViT
+            on the HuggingFace Hub.
+        image_size: Training image size.
+        num_queries: Number of mask queries.
+        **kwargs: See `SegmentationModel`.
+    """
+
     def __init__(
         self,
         model_opts: dict[str, Any],
         image_size: int = 640,
-        num_classes: int = 2,
         num_queries: int = 100,
-        ignore_index: int | None = None,
-        optimizer_class: str = "torch.optim.AdamW",
-        optimizer_opts: dict[str, Any] | None = None,
-        lr_scheduler_class: str = "torch.optim.lr_scheduler.OneCycleLR",
-        lr_scheduler_opts: dict[str, Any] | None = None,
-        lr_scheduler_interval: str = "step",
-        lr_scheduler_monitor: str | None = None,
-        ckpt_path: str | None = None,
-        freeze_backbone: bool = False,
+        **kwargs,
     ):
-        super().__init__()
-        self.save_hyperparameters()
-        task: Literal["binary", "multiclass", "multilabel"] = (
-            "binary" if num_classes == 1 else "multiclass"
-        )
+        super().__init__(**kwargs)
+        self.model = torch.compile(self.model)
 
-        pretrained_path = model_opts["pretrained_model_name_or_path"]
+    def _create_model(self) -> torch.nn.Module:
+        pretrained_path = self.hparams.model_opts["pretrained_model_name_or_path"]
 
         # Build EomtDinov3Config from the DINOv3ViT pretrained config
         vit_config = DINOv3ViTConfig.from_pretrained(pretrained_path)
@@ -153,207 +152,41 @@ class EomtDinoBinarySegmentationModel(
             layer_norm_eps=vit_config.layer_norm_eps,
             layerscale_value=vit_config.layerscale_value,
             drop_path_rate=vit_config.drop_path_rate,
-            image_size=image_size,
-            num_labels=num_classes,
-            num_queries=num_queries,
+            image_size=self.hparams.image_size,
+            num_labels=self.hparams.num_classes,
+            num_queries=self.hparams.num_queries,
         )
 
         # Create model with random init, then load backbone weights
-        self.model = EomtDinov3ForUniversalSegmentation(eomt_config)
-        _load_dinov3_backbone_weights(self.model, pretrained_path)
+        model = EomtDinov3ForUniversalSegmentation(eomt_config)
+        _load_dinov3_backbone_weights(model, pretrained_path)
+        return model
 
-        if ckpt_path is not None:
-            ckpt = torch.load(ckpt_path)
-            self.load_state_dict(ckpt["state_dict"])
-
-        if freeze_backbone:
-            for name, param in self.model.named_parameters():
-                if name.startswith(("embeddings.", "layers.", "layernorm.")):
-                    param.requires_grad = False
-
-        self.model = torch.compile(self.model)
-
-        # Metrics
-        metric_kwargs = dict(
-            task=task,
-            num_classes=num_classes,
-            ignore_index=ignore_index,
-        )
-        metrics = tm.MetricCollection(
-            {
-                "accuracy": fm.Accuracy(**metric_kwargs),
-                "iou": fm.JaccardIndex(**metric_kwargs),
-                "recall": fm.Recall(**metric_kwargs),
-                "precision": fm.Precision(**metric_kwargs),
-                "f1": fm.F1Score(**metric_kwargs),
-            }
-        )
-        self.train_metrics = metrics.clone(prefix="train/")
-        self.val_metrics = metrics.clone(prefix="val/")
-        self.test_metrics = metrics.clone(prefix="test/")
+    def _freeze_backbone(self) -> None:
+        for name, param in self.model.named_parameters():
+            if name.startswith(("embeddings.", "layers.", "layernorm.")):
+                param.requires_grad = False
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         _, _, H, W = x.shape
         outputs = self.model(pixel_values=x)
         return _get_semantic_probs(outputs, self.hparams.num_classes, (H, W))
 
-    def training_step(self, batch: torch.Tensor, batch_idx: int):
-        return self._phase_step(batch, batch_idx, phase="train")
+    def _probs(self, outputs: torch.Tensor) -> torch.Tensor:
+        return outputs  # forward() already returns probabilities
 
-    def validation_step(self, batch: torch.Tensor, batch_idx: int):
-        return self._phase_step(batch, batch_idx, phase="val")
-
-    def test_step(self, batch: torch.Tensor, batch_idx: int):
-        return self._phase_step(batch, batch_idx, phase="test")
-
-    def _phase_step(self, batch: torch.Tensor, batch_idx: int, phase: str):
-        x, y = batch
+    def _step(self, x, y, phase):
         _, _, H, W = x.shape
-
         mask_labels, class_labels = _convert_semantic_labels(
             y, self.hparams.num_classes, self.hparams.ignore_index
         )
-
         outputs = self.model(
-            pixel_values=x,
-            mask_labels=mask_labels,
-            class_labels=class_labels,
+            pixel_values=x, mask_labels=mask_labels, class_labels=class_labels
         )
-
-        loss = outputs.loss
-        self.log(f"{phase}/loss", loss, prog_bar=(phase == "train"), sync_dist=True)
-
         probs = _get_semantic_probs(outputs, self.hparams.num_classes, (H, W))
-
-        metrics = getattr(self, f"{phase}_metrics")
-        self.log_dict(metrics(probs, y), sync_dist=True)
-
-        return loss
-
-    def on_train_epoch_end(self) -> None:
-        computed = self.train_metrics.compute()
-        self.log_dict(
-            {f"{k}_epoch": v for k, v in computed.items()},
-            sync_dist=True,
-        )
-        self.train_metrics.reset()
-
-    def on_validation_epoch_end(self) -> None:
-        computed = self.val_metrics.compute()
-        self.log_dict(
-            {f"{k}_epoch": v for k, v in computed.items()},
-            sync_dist=True,
-        )
-        self.val_metrics.reset()
-
-    def configure_optimizers(self):
-        return _configure_optimizers(self)
+        return {"loss": outputs.loss}, probs, y
 
 
-class EomtDinoMulticlassSegmentationModel(EomtDinoBinarySegmentationModel):
-    def __init__(
-        self, *args, class_names: tuple[str, ...] = ("bg", "macro", "nereo"), **kwargs
-    ):
-        super().__init__(*args, **kwargs)
-        self.class_names = class_names
-
-        # Override metrics with per-class (average="none") variants
-        metric_kwargs = dict(
-            task="multiclass",
-            num_classes=self.hparams.num_classes,
-            ignore_index=self.hparams.ignore_index,
-        )
-        metrics = tm.MetricCollection(
-            {
-                "accuracy": fm.Accuracy(**metric_kwargs),
-                "iou": fm.JaccardIndex(**metric_kwargs, average="none"),
-                "recall": fm.Recall(**metric_kwargs, average="none"),
-                "precision": fm.Precision(**metric_kwargs, average="none"),
-                "f1": fm.F1Score(**metric_kwargs, average="none"),
-            }
-        )
-        self.train_metrics = metrics.clone(prefix="train/")
-        self.val_metrics = metrics.clone(prefix="val/")
-        self.test_metrics = metrics.clone(prefix="test/")
-
-    def on_train_epoch_end(self) -> None:
-        # Per-step train metrics are computed on a single batch, so rare classes
-        # score 0 whenever they're absent. Log the epoch-accumulated values too.
-        computed = self.train_metrics.compute()
-        self.log("train/accuracy_epoch", computed["train/accuracy"], sync_dist=True)
-
-        for metric_name in ("iou", "recall", "precision", "f1"):
-            per_class = computed[f"train/{metric_name}"]
-            for i, class_name in enumerate(self.class_names):
-                self.log(
-                    f"train/{metric_name}_epoch/{class_name}",
-                    per_class[i],
-                    sync_dist=True,
-                )
-        self.log("train/iou_epoch", computed["train/iou"][1:].mean(), sync_dist=True)
-        self.train_metrics.reset()
-
-    def on_validation_epoch_end(self) -> None:
-        computed = self.val_metrics.compute()
-        self.log("val/accuracy_epoch", computed["val/accuracy"], sync_dist=True)
-
-        iou_per_class = computed["val/iou"]
-        precision_per_class = computed["val/precision"]
-        recall_per_class = computed["val/recall"]
-        f1_per_class = computed["val/f1"]
-
-        for i, class_name in enumerate(self.class_names):
-            self.log(f"val/iou_epoch/{class_name}", iou_per_class[i], sync_dist=True)
-            self.log(
-                f"val/recall_epoch/{class_name}", recall_per_class[i], sync_dist=True
-            )
-            self.log(
-                f"val/precision_epoch/{class_name}",
-                precision_per_class[i],
-                sync_dist=True,
-            )
-            self.log(f"val/f1_epoch/{class_name}", f1_per_class[i], sync_dist=True)
-        self.log("val/iou_epoch", iou_per_class[1:].mean(), sync_dist=True)
-        self.val_metrics.reset()
-
-    def _phase_step(self, batch: torch.Tensor, batch_idx: int, phase: str):
-        x, y = batch
-        _, _, H, W = x.shape
-
-        mask_labels, class_labels = _convert_semantic_labels(
-            y, self.hparams.num_classes, self.hparams.ignore_index
-        )
-
-        outputs = self.model(
-            pixel_values=x,
-            mask_labels=mask_labels,
-            class_labels=class_labels,
-        )
-
-        loss = outputs.loss
-        self.log(f"{phase}/loss", loss, prog_bar=(phase == "train"), sync_dist=True)
-
-        probs = _get_semantic_probs(outputs, self.hparams.num_classes, (H, W))
-
-        metrics = getattr(self, f"{phase}_metrics")
-        step_values = metrics(probs, y)
-
-        self.log(f"{phase}/accuracy", step_values[f"{phase}/accuracy"], sync_dist=True)
-
-        iou_per_class = step_values[f"{phase}/iou"]
-        precision_per_class = step_values[f"{phase}/precision"]
-        recall_per_class = step_values[f"{phase}/recall"]
-        f1_per_class = step_values[f"{phase}/f1"]
-        for i, class_name in enumerate(self.class_names):
-            self.log_dict(
-                {
-                    f"{phase}/iou_{class_name}": iou_per_class[i],
-                    f"{phase}/recall_{class_name}": recall_per_class[i],
-                    f"{phase}/precision_{class_name}": precision_per_class[i],
-                    f"{phase}/f1_{class_name}": f1_per_class[i],
-                },
-                sync_dist=True,
-            )
-        self.log(f"{phase}/iou", iou_per_class[1:].mean(), sync_dist=True)
-
-        return loss
+# Older names, kept so existing configs and checkpoints keep loading.
+EomtDinoBinarySegmentationModel = EomtDinoSegmentationModel
+EomtDinoMulticlassSegmentationModel = EomtDinoSegmentationModel

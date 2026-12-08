@@ -2,11 +2,7 @@ import torch
 import torchvision
 from torch import nn
 
-from hakai_ml_train.models.smp import (
-    SMPBinarySegmentationModel,
-    SMPKelpSpeciesSegmentationModel,
-    SMPMulticlassSegmentationModel,
-)
+from hakai_ml_train.models.smp import KelpSpeciesMixin, SMPSegmentationModel
 
 
 class TorchvisionSegmentationNet(nn.Module):
@@ -47,19 +43,16 @@ class TorchvisionModelMixin:
         return TorchvisionSegmentationNet(net)
 
 
-class TorchvisionBinarySegmentationModel(
-    TorchvisionModelMixin, SMPBinarySegmentationModel
-):
-    """Binary (``num_classes: 1``) torchvision segmentation model."""
-
-
-class TorchvisionMulticlassSegmentationModel(
-    TorchvisionModelMixin, SMPMulticlassSegmentationModel
-):
-    """Multiclass torchvision segmentation model."""
+class TorchvisionSegmentationModel(TorchvisionModelMixin, SMPSegmentationModel):
+    """A torchvision segmentation model (binary if ``num_classes == 1``)."""
 
 
 class TorchvisionKelpSpeciesSegmentationModel(
-    TorchvisionModelMixin, SMPKelpSpeciesSegmentationModel
+    KelpSpeciesMixin, TorchvisionSegmentationModel
 ):
     """Torchvision kelp species model with the partial-label loss."""
+
+
+# Older names, kept so existing configs and checkpoints keep loading.
+TorchvisionBinarySegmentationModel = TorchvisionSegmentationModel
+TorchvisionMulticlassSegmentationModel = TorchvisionSegmentationModel

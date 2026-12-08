@@ -1,7 +1,7 @@
 seed_everything: 42
 
 model:
-  class_path: "hakai_ml_train.models.smp.SMPMulticlassSegmentationModel"
+  class_path: "hakai_ml_train.models.smp.SMPSegmentationModel"
   init_args:
     architecture: "Segformer"
     encoder_name: "tu-swin_base_patch4_window7_224.ms_in22k"
