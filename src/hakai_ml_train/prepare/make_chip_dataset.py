@@ -9,12 +9,13 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-import torch
 from torch.utils.data import DataLoader
 from torchgeo.datasets import RasterDataset
 from torchgeo.datasets.utils import stack_samples
 from torchgeo.samplers import GridGeoSampler
 from tqdm.auto import tqdm
+
+from hakai_ml_train.labels import remap_labels
 
 # HAKAI_LABELS = {
 #     "bg": 0,
@@ -31,22 +32,6 @@ from tqdm.auto import tqdm
 #     "nodata": 3,
 #     "noise": 4,
 # }
-
-
-def remap_label(labels, band_remapping, device=None):
-    if device is None:
-        device = labels.device
-
-    # Create a lookup tensor
-    # Index 0->0, 1->-100, 2->1, 3->2
-    lookup = torch.tensor(band_remapping, dtype=labels.dtype, device=device)
-
-    # Handle out-of-bounds values
-    mask = (labels >= 0) & (labels < len(lookup))
-    result = torch.full_like(labels, -100)  # default value
-    result[mask] = lookup[labels[mask]]
-
-    return result
 
 
 class RasterMosaicDataset(RasterDataset):
@@ -108,7 +93,13 @@ def create_chips(
             and img_array.min() >= np.iinfo(dtype).min
         ), f"Image values should be in [{np.iinfo(dtype).min}, {np.iinfo(dtype).max}]"
         img_array = img_array.astype(dtype)
-        label_array = remap_label(label, band_remapping).numpy().astype(np.int64)[0]
+        # --remap is a lookup indexed by stored value, e.g. `0 -100 1 2` maps
+        # 0->0, 1->-100, 2->1, 3->2; values past its end become -100.
+        label_array = (
+            remap_labels(label, dict(enumerate(band_remapping)), default=-100)
+            .numpy()
+            .astype(np.int64)[0]
+        )
 
         # Skip all black images
         empty_img = np.all(img_array == 0)

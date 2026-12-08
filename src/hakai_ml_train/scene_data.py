@@ -14,10 +14,8 @@ import io
 import math
 import os
 from pathlib import Path
-from typing import Any
 
 import albumentations as A
-import lightning.pytorch as pl
 import numpy as np
 import rasterio
 import rasterio.features
@@ -27,11 +25,12 @@ from affine import Affine
 from rasterio.crs import CRS as RasterioCRS
 from rasterio.vrt import WarpedVRT
 from scipy import ndimage
-from torch.utils.data import DataLoader, Dataset, Sampler
+from torch.utils.data import Dataset, Sampler
 from torchgeo.datasets import IntersectionDataset, RasterDataset
 from torchgeo.samplers import GriddedPatchSampler, RandomPatchSampler
 
-from hakai_ml_train.data import DataModule
+from hakai_ml_train.data import BaseDataModule
+from hakai_ml_train.labels import remap_labels
 
 FILENAME_REGEX = r"^(?P<name>.+)_(?P<date>\d{8})\.tif$"
 
@@ -98,9 +97,7 @@ class AlbumentationsSample:
             self._pid = os.getpid()
         image = sample["image"]
         label = sample["mask"].squeeze(0).long()
-        mask = label.clone()
-        for src, dst in (self.label_remap or {}).items():
-            mask[label == src] = dst
+        mask = remap_labels(label, self.label_remap or {})
         mask[(image == 0).all(dim=0)] = self.ignore_index
 
         image = image.permute(1, 2, 0).round().clamp(0, 255).to(torch.uint8).numpy()
@@ -249,7 +246,7 @@ class SceneGridSampler(Sampler):
 
 
 # noinspection PyAbstractClass
-class SceneDataModule(pl.LightningDataModule):
+class SceneDataModule(BaseDataModule):
     """Samples patches on the fly from per-scene GeoTIFF/COG mosaics with torchgeo.
 
     Args:
@@ -263,57 +260,35 @@ class SceneDataModule(pl.LightningDataModule):
         eval_patch_size: Non-overlapping grid patch size for validation and test.
         foreground_patch_fraction: Share of training patches centred on pixels with
             stored label > 0; the rest come from anywhere in the imagery.
-        label_remap: Maps stored label values to training targets, as in ``DataModule``.
         ignore_index: Target value for no-imagery pixels (all bands 0).
         seed: Seed for the training patch positions.
+        **kwargs: See `BaseDataModule`.
     """
 
     def __init__(
         self,
         root: str,
-        batch_size: int,
         crs: str | None = None,
         res: float | None = None,
         patch_size: int = 1024,
         train_samples_per_epoch: int = 1000,
         eval_patch_size: int = 1024,
         foreground_patch_fraction: float = 0.0,
-        label_remap: dict[int, int] | None = None,
         ignore_index: int = -100,
         seed: int = 42,
-        num_workers: int = os.cpu_count() or 0,
-        pin_memory: bool = True,
-        persistent_workers: bool = False,
-        train_transforms: Any | None = None,
-        test_transforms: Any | None = None,
+        **kwargs,
     ):
-        super().__init__()
+        super().__init__(**kwargs)
         self.root = Path(root)
         self.crs, self.res = crs, res
         self.patch_size = patch_size
         self.train_samples_per_epoch = train_samples_per_epoch
         self.eval_patch_size = eval_patch_size
         self.foreground_patch_fraction = foreground_patch_fraction
-        self.label_remap = label_remap
         self.ignore_index = ignore_index
         self.seed = seed
 
-        self.batch_size = batch_size
-        self.num_workers = num_workers
-        self.pin_memory = pin_memory
-        self.persistent_workers = persistent_workers
-
-        self.train_trans = (
-            A.from_dict(train_transforms) if train_transforms is not None else None
-        )
-        self.test_trans = (
-            A.from_dict(test_transforms) if test_transforms is not None else None
-        )
-
-        self.datasets: dict[str, SceneCollection] = {}
-        self.samplers: dict[str, Sampler] = {}
-
-    def _make(self, split: str, transforms):
+    def _make_dataset(self, split: str, transforms) -> SceneCollection:
         transform = AlbumentationsSample(
             transforms, self.label_remap, self.ignore_index
         )
@@ -334,45 +309,15 @@ class SceneDataModule(pl.LightningDataModule):
             raise FileNotFoundError(
                 f"No scenes found in {self.root / split / 'images'}"
             )
+        return SceneCollection(datasets, names, image_paths, label_paths)
 
-        collection = SceneCollection(datasets, names, image_paths, label_paths)
-        self.datasets[split] = collection
+    def _make_sampler(self, split: str, dataset: SceneCollection) -> Sampler:
         if split == "train":
-            self.samplers[split] = SceneRandomSampler(
-                collection,
+            return SceneRandomSampler(
+                dataset,
                 self.patch_size,
                 self.train_samples_per_epoch,
                 self.seed,
                 foreground_fraction=self.foreground_patch_fraction,
             )
-        else:
-            self.samplers[split] = SceneGridSampler(collection, self.eval_patch_size)
-
-    def setup(self, stage: str | None = None):
-        splits = {"fit": ["train", "val"], "validate": ["val"], "test": ["test"]}
-        for split in splits.get(stage, ["train", "val", "test"]):
-            if split not in self.datasets:
-                trans = self.train_trans if split == "train" else self.test_trans
-                self._make(split, trans)
-
-    def _loader(self, split: str) -> DataLoader:
-        return DataLoader(
-            self.datasets[split],
-            sampler=self.samplers[split],
-            batch_size=self.batch_size,
-            num_workers=self.num_workers,
-            pin_memory=self.pin_memory,
-            persistent_workers=self.persistent_workers and self.num_workers > 0,
-        )
-
-    def train_dataloader(self) -> DataLoader:
-        return self._loader("train")
-
-    def val_dataloader(self) -> DataLoader:
-        return self._loader("val")
-
-    def test_dataloader(self) -> DataLoader:
-        return self._loader("test")
-
-    # Logs the albumentations pipelines to W&B, as DataModule does.
-    on_after_batch_transfer = DataModule.on_after_batch_transfer
+        return SceneGridSampler(dataset, self.eval_patch_size)
