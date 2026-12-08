@@ -12,8 +12,8 @@ from torchgeo.models import dofa
 from torchvision.models._api import Weights
 
 from hakai_ml_train import losses
-from hakai_ml_train.models import LayerDecayMixin
-from hakai_ml_train.models import configure_optimizers as _configure_optimizers
+from hakai_ml_train.optim import LayerDecayMixin
+from hakai_ml_train.optim import configure_optimizers as _configure_optimizers
 
 model_factory = EncoderDecoderFactory()
 
@@ -105,8 +105,6 @@ class TerraTorchSegmentationModel(
             print("Freezing backbone parameters")
             for p in self.model.encoder.parameters():
                 p.requires_grad = False
-
-        # self.model = torch.compile(self.model)
 
         self.loss_fn = losses.__dict__[loss](**loss_opts)
 

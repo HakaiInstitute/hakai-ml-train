@@ -1,11 +1,8 @@
-r"""
-We will create chips of size `224 x 224` to feed them to the model, feel
-free to experiment with other chip sizes as well.
-   Run the script as follows:
-   python preprocess_data.py <data_dir> <output_dir>
+"""Tile GeoTIFF mosaics into fixed-size NPZ chips for training.
 
-   Example:
-   python preprocess_data.py data/ps_8b/ data/ps_8b_tiled_224_full
+Usage:
+    python -m hakai_ml_train.prepare.make_chip_dataset <data_dir> <output_dir> \
+        --size 224 --stride 224 --num_bands 3 --remap 0 -100 1 2
 """
 
 import argparse
@@ -18,22 +15,6 @@ from torchgeo.datasets import RasterDataset
 from torchgeo.datasets.utils import stack_samples
 from torchgeo.samplers import GridGeoSampler
 from tqdm.auto import tqdm
-
-# HAKAI_LABELS = {
-#     "bg": 0,
-#     "unknown_kelp_species": 1,
-#     "macro": 2,
-#     "nereo": 3,
-#     "noise": 4,
-# }
-
-# KATE_LABELS = {
-#     "water": 0,
-#     "kelp": 1,
-#     "land": 2,
-#     "nodata": 3,
-#     "noise": 4,
-# }
 
 
 def remap_label(labels, band_remapping, device=None):

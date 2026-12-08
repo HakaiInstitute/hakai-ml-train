@@ -9,8 +9,8 @@ from huggingface_hub import PyTorchModelHubMixin
 from segmentation_models_pytorch.losses import LovaszLoss
 
 from hakai_ml_train import losses
-from hakai_ml_train.models import LayerDecayMixin
-from hakai_ml_train.models import configure_optimizers as _configure_optimizers
+from hakai_ml_train.optim import LayerDecayMixin
+from hakai_ml_train.optim import configure_optimizers as _configure_optimizers
 
 
 class SMPBinarySegmentationModel(
@@ -63,8 +63,6 @@ class SMPBinarySegmentationModel(
             print("Freezing backbone parameters")
             for p in self.model.encoder.parameters():
                 p.requires_grad = False
-
-        # self.model = torch.compile(self.model)
 
         self.loss_fn = losses.__dict__[loss](**loss_opts)
 

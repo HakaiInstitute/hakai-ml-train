@@ -9,7 +9,7 @@ import datasets as hf_datasets
 import lightning.pytorch as pl
 import numpy as np
 import torch
-from albumentations import ToTensorV2, to_dict
+from albumentations import to_dict
 from torch.utils.data import DataLoader, Dataset
 from torchvision.datasets import VisionDataset
 
@@ -215,44 +215,3 @@ class WebDataModule(DataModule):
                 split="test",
                 transforms=self.test_trans,
             )
-
-
-class MAEDataModule(DataModule):
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("train_transforms", None)
-        kwargs.pop("test_transforms", None)
-        super().__init__(*args, **kwargs)
-        self.train_trans = A.Compose(
-            [
-                A.D4(),
-                # A.RandomResizedCrop(size=(224, 224), scale=(0.6, 1.0), p=1.0),
-                A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-                A.ToTensorV2(),
-            ]
-        )
-        self.test_trans = self.train_trans
-
-
-class KOMBaselineRGBIDataModule(DataModule):
-    @staticmethod
-    def _rgbi_kelp_transform(img: torch.Tensor, *args, **kwargs) -> torch.Tensor:
-        # to float
-        x = img.to(torch.float)
-        # min-max scale
-        x_unique = x.flatten().unique()
-        min_ = x_unique[0]
-        if len(x_unique) > 1:
-            min_, _ = torch.kthvalue(x_unique, 2)
-        max_ = x.flatten().max()
-        return torch.clamp((x - min_) / (max_ - min_ + 1e-8), 0, 1)
-
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("test_transforms", None)
-        super().__init__(*args, **kwargs)
-        self.test_trans = A.Compose(
-            [
-                ToTensorV2(),
-                A.Lambda(name="normalize", image=self._rgbi_kelp_transform),
-            ],
-            p=1,
-        )

@@ -8,7 +8,7 @@ from lightning import pytorch as pl
 from torchmetrics import classification as fm
 
 from hakai_ml_train import losses
-from hakai_ml_train.models import configure_optimizers as _configure_optimizers
+from hakai_ml_train.optim import configure_optimizers as _configure_optimizers
 
 #: Metrics reported per class rather than aggregated over classes.
 _PER_CLASS_METRICS = ("iou", "recall", "precision", "f1")
