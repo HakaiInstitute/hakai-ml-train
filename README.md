@@ -35,8 +35,9 @@ src/hakai_ml_train/
   optim.py                       Optimizer + LR scheduler construction, layer-wise LR decay
   schedulers.py                  Custom LR schedulers
   losses.py                      Loss functions selectable by name in configs
-  data.py                        DataModule for pre-chipped NPZ datasets
+  data.py                        Data modules: shared base, NPZ chips, HuggingFace Hub datasets
   scene_data.py                  SceneDataModule: sample patches directly from GeoTIFF/COG mosaics
+  labels.py                      Label remapping used by data prep and every data module
   transforms.py                  Reference Albumentations pipelines
   callbacks.py                   Extra Lightning callbacks
   prepare/                       Dataset preparation scripts
@@ -76,9 +77,12 @@ python -m hakai_ml_train.prepare.remove_tiles_with_nodata_areas <output_dir>/tra
 python -m hakai_ml_train.prepare.channel_stats <output_dir>/train --max_pixel_val 255.0
 ```
 
-The data module also accepts a `label_remap` dict (stored value → training
-target) applied when chips are loaded, so one chip set can serve several
-label schemes.
+Every data module also accepts a `label_remap` dict (stored value → training
+target, unlisted values unchanged) applied when samples are loaded, so one
+dataset can serve several label schemes.
+
+`hakai_ml_train.data.WebDataModule` takes the same arguments but reads chips
+from a HuggingFace Hub dataset (pass the repo id as each `*_chip_dir`).
 
 ### Option B: train straight from mosaics (`hakai_ml_train.scene_data.SceneDataModule`)
 
