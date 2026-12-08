@@ -111,6 +111,16 @@ class SegmentationModel(pl.LightningModule):
         for p in self.backbone.parameters():
             p.requires_grad = False
 
+    @property
+    def in_channels(self) -> int:
+        """Input bands the network expects."""
+        return (self.hparams.get("model_opts") or {}).get("in_channels", 3)
+
+    def example_input(self, batch_size: int = 2) -> torch.Tensor:
+        """A random input batch of the shape the model was trained on, for export."""
+        size = self.hparams.get("image_size", 640)
+        return torch.rand(batch_size, self.in_channels, size, size)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return logits, (B, C, H, W)."""
         return self.model(x)

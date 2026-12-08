@@ -84,5 +84,10 @@ class TerraTorchSegmentationModel(
             **self.hparams.model_opts,
         )
 
+    @property
+    def in_channels(self) -> int:
+        wavelengths = self.hparams.model_opts.get("backbone_wavelengths")
+        return len(wavelengths) if wavelengths else super().in_channels
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.model(x).output

@@ -41,7 +41,7 @@ src/hakai_ml_train/
   transforms.py                  Reference Albumentations pipelines
   callbacks.py                   Extra Lightning callbacks
   prepare/                       Dataset preparation scripts
-  deploy/                        Export trained checkpoints to ONNX / TorchScript
+  deploy/export.py               Export trained checkpoints to ONNX / TorchScript
 notebooks/                       Exploratory marimo/Jupyter notebooks
 ```
 
@@ -201,12 +201,16 @@ Schedulers that need the run length (`total_steps`, `T_max`,
 ## Exporting a trained model
 
 ```bash
-python -m hakai_ml_train.deploy.kom_onnx <config.yaml> <checkpoint.ckpt> <out.onnx>
-python -m hakai_ml_train.deploy.kom_torchscript <config.yaml> <checkpoint.ckpt> <out.pt>
+python -m hakai_ml_train.deploy.export <config.yaml> <checkpoint.ckpt> model.onnx
+python -m hakai_ml_train.deploy.export <config.yaml> <checkpoint.ckpt> model.pt   # TorchScript
 ```
 
-`kom_onnx` exports with dynamic batch and spatial dimensions by default; see
-`--help` for `--no-dynamic-spatial`, `--no-dynamo` and `--min-image-size`.
+The format follows the output suffix (or pass `--format`). ONNX exports the
+model's `forward` with dynamic batch and spatial dimensions; see `--help` for
+`--no-dynamic-spatial`, `--no-dynamo` and `--min-image-size`. TorchScript
+scripts the bare network without the Lightning wrapper. Training-time weight
+paths in the config (`ckpt_path`, `pt_path`) are ignored; the checkpoint
+supplies the weights.
 
 ## Development
 
