@@ -38,6 +38,7 @@ src/hakai_ml_train/
   data.py                        Data modules: shared base, NPZ chips, HuggingFace Hub datasets
   scene_data.py                  SceneDataModule: sample patches directly from GeoTIFF/COG mosaics
   labels.py                      Label remapping used by data prep and every data module
+  diff_config.py                 Show what one config changes relative to another
   transforms.py                  Reference Albumentations pipelines
   callbacks.py                   Extra Lightning callbacks
   prepare/                       Dataset preparation scripts
@@ -150,8 +151,21 @@ trainer:                               # any lightning.Trainer argument
 
 The augmentation pipeline lives in each config on purpose: every config is a
 self-contained record of one experiment, so tweaking augmentations for one run
-never changes another. `hakai_ml_train/transforms.py` holds reference pipelines
-you can serialize into a new config.
+never changes another. Pipelines only list arguments that differ from
+Albumentations' defaults (plus every `p`), so a tweak is easy to spot; the
+locked Albumentations version in `uv.lock` pins what those defaults are.
+`hakai_ml_train/transforms.py` holds reference pipelines you can serialize into
+a new config with `A.to_dict`.
+
+To see what one experiment changes relative to another:
+
+```bash
+python -m hakai_ml_train.diff_config configs/kelp-rgb/segformer_b3.yaml configs/kelp-rgb/upernet_mit_b3.yaml
+```
+
+Dataset paths in configs are relative to the repository root, under `data/`.
+Put datasets there or symlink them in, e.g. `ln -s /path/to/datasets/* data/`.
+Only DVC pointer files under `data/` are tracked by git.
 
 ### Model classes
 
