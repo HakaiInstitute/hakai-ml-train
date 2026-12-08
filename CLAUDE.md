@@ -8,6 +8,9 @@ holds what the README and code don't make obvious.
 
 - Use `uv run` (or the `.venv`); the package is `hakai_ml_train`, so scripts run
   as `python -m hakai_ml_train.<module>`.
+- Tests: `uv run pytest`. They run on CPU with tiny randomly initialised models
+  and never download weights. `tests/test_models.py` pins every logged metric
+  name; update it deliberately when metric names change.
 
 ## Conventions that aren't enforced by code
 

@@ -195,6 +195,7 @@ python -m hakai_ml_train.deploy.kom_torchscript <config.yaml> <checkpoint.ckpt> 
 ## Development
 
 ```bash
+uv run pytest                      # fast CPU tests; no data or downloads needed
 ruff check --fix . && ruff format .
 pre-commit run --all-files
 ```
